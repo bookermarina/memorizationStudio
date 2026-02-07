@@ -30,6 +30,13 @@ const VoiceMemorizationOutputSchema = z.object({
 });
 export type VoiceMemorizationOutput = z.infer<typeof VoiceMemorizationOutputSchema>;
 
+// This schema defines what the LLM prompt is expected to return.
+const VoiceMemorizationPromptOutputSchema = z.object({
+  aiResponse: z.string().describe('The AI response to the user, providing guidance or feedback.'),
+  isCorrect: z.boolean().optional().describe('Whether the user recited the verse correctly.'),
+});
+
+
 export async function voiceMemorization(input: VoiceMemorizationInput): Promise<VoiceMemorizationOutput> {
   return voiceMemorizationFlow(input);
 }
@@ -37,7 +44,8 @@ export async function voiceMemorization(input: VoiceMemorizationInput): Promise<
 const prompt = ai.definePrompt({
   name: 'voiceMemorizationPrompt',
   input: {schema: VoiceMemorizationInputSchema},
-  output: {schema: VoiceMemorizationOutputSchema},
+  // The prompt now returns the text response and correctness, not the audio.
+  output: {schema: VoiceMemorizationPromptOutputSchema},
   prompt: `You are a supportive and encouraging AI verse memorization assistant.
 
 The user is trying to memorize the verse: {{{verseReference}}} from the {{{bibleVersion}}} Bible.
@@ -47,7 +55,7 @@ Technique in use: {{{memorizationTechnique}}}
 User said: {{{userUtterance}}}
 
 Respond with appropriate next steps, encouragement, and whether they recited the verse correctly.
-If using keywordMnemonics provide an appropriate set of keywords to help the user. Also provide an audio response of encouragement. If the user is struggling, offer a simpler approach or prompt.
+If using keywordMnemonics provide an appropriate set of keywords to help the user. If the user is struggling, offer a simpler approach or prompt.
 
 Structure your response in a conversational manner. If the user asks you a question, answer it.
 Be encouraging and helpful.
@@ -61,9 +69,10 @@ const voiceMemorizationFlow = ai.defineFlow(
     outputSchema: VoiceMemorizationOutputSchema,
   },
   async input => {
+    // The prompt returns the text and correctness.
     const {output} = await prompt(input);
 
-    // Generate audio response
+    // Generate audio response from the AI's text response.
     const ttsResponse = await ai.generate({
       model: 'googleai/gemini-2.5-flash-preview-tts',
       config: {
@@ -85,6 +94,7 @@ const voiceMemorizationFlow = ai.defineFlow(
       audioDataUri = 'data:audio/wav;base64,' + (await toWav(audioBuffer));
     }
 
+    // Combine the prompt output with the generated audio to create the final output.
     return {
       aiResponse: output!.aiResponse,
       isCorrect: output!.isCorrect,
@@ -119,4 +129,3 @@ async function toWav(
     writer.end();
   });
 }
-
