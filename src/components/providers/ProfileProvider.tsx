@@ -17,24 +17,11 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const storedProfile = localStorage.getItem("versemind-profile");
-    if (storedProfile) {
-      setProfile(JSON.parse(storedProfile));
-    } else {
-      setProfile(defaultProfile);
-    }
     setLoading(false);
-  }, [setProfile]);
-
-  // Ensure profile is not null before rendering children
-  const [hydratedProfile, setHydratedProfile] = useState<Profile | null>(null);
-  useEffect(() => {
-    setHydratedProfile(profile);
-  }, [profile]);
-
+  }, []);
 
   return (
-    <ProfileContext.Provider value={{ profile: hydratedProfile, setProfile, loading }}>
+    <ProfileContext.Provider value={{ profile, setProfile, loading }}>
       {children}
     </ProfileContext.Provider>
   );
