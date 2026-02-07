@@ -25,7 +25,8 @@ const VoiceMemorizationInputSchema = z.object({
   userUtterance: z.string().describe('The user spoken utterance, transcribed to text.').optional(),
   bibleVersion: z.string().default('ESV').describe('The Bible version to use (e.g., ESV, NIV).'),
   memorizationTechnique: MemorizationTechniqueEnum.default('repetition').describe('The memorization technique to use.'),
-  vanisherLevel: z.number().min(1).max(4).optional().describe('The level for The Vanisher technique (1-4).')
+  vanisherLevel: z.number().min(1).max(4).optional().describe('The level for The Vanisher technique (1-4).'),
+  generateAudio: z.boolean().optional().default(true).describe('Whether to generate an audio response.'),
 });
 export type VoiceMemorizationInput = z.infer<typeof VoiceMemorizationInputSchema>;
 
@@ -130,25 +131,33 @@ const voiceMemorizationFlow = ai.defineFlow(
   async input => {
     const {output} = await prompt(input);
 
-    const ttsResponse = await ai.generate({
-      model: 'googleai/gemini-2.5-flash-preview-tts',
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: {voiceName: 'Algenib'},
+    let audioDataUri: string | undefined;
+    if (input.generateAudio) {
+      try {
+        const ttsResponse = await ai.generate({
+          model: 'googleai/gemini-2.5-flash-preview-tts',
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {voiceName: 'Algenib'},
+              },
+            },
           },
-        },
-      },
-      prompt: output?.aiResponse ?? 'Something went wrong.',
-    });
-    let audioDataUri;
-    if (ttsResponse.media) {
-      const audioBuffer = Buffer.from(
-        ttsResponse.media.url.substring(ttsResponse.media.url.indexOf(',') + 1),
-        'base64'
-      );
-      audioDataUri = 'data:audio/wav;base64,' + (await toWav(audioBuffer));
+          prompt: output?.aiResponse ?? 'Something went wrong.',
+        });
+        
+        if (ttsResponse.media) {
+          const audioBuffer = Buffer.from(
+            ttsResponse.media.url.substring(ttsResponse.media.url.indexOf(',') + 1),
+            'base64'
+          );
+          audioDataUri = 'data:audio/wav;base64,' + (await toWav(audioBuffer));
+        }
+      } catch (e) {
+        console.error("TTS generation failed:", e);
+        // Fail gracefully, the app can continue without audio
+      }
     }
 
     return {

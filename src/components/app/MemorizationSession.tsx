@@ -16,6 +16,8 @@ import { Alert, AlertDescription } from '../ui/alert';
 import { Loader2, Send } from 'lucide-react';
 import { Badge } from '../ui/badge';
 import { Separator } from '../ui/separator';
+import { Label } from '../ui/label';
+import { Switch } from '../ui/switch';
 
 const formSchema = z.object({
   verseReference: z.string().min(3, "Please enter a valid verse reference (e.g., John 3:16)"),
@@ -29,6 +31,7 @@ export function MemorizationSession() {
   const [aiResponse, setAiResponse] = useState<VoiceMemorizationOutput | null>(null);
   const [technique, setTechnique] = useState<MemorizationTechnique>('repetition');
   const [vanisherLevel, setVanisherLevel] = useState(1);
+  const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
   
   const { profile } = useProfile();
   const { isAvailable, state: voiceState, transcript, startListening, stopListening, speak, reset: resetVoice } = useVoiceRecognition();
@@ -38,7 +41,7 @@ export function MemorizationSession() {
     defaultValues: { verseReference: "" },
   });
 
-  const runAiCycle = useCallback(async (utterance: string) => {
+  const runAiCycle = useCallback(async (utterance?: string) => {
     if (!session || !profile) return;
     setIsLoading(true);
 
@@ -49,6 +52,7 @@ export function MemorizationSession() {
         bibleVersion: profile.bibleVersion,
         memorizationTechnique: technique,
         vanisherLevel: technique === 'theVanisher' ? vanisherLevel : undefined,
+        generateAudio: isVoiceEnabled,
       });
 
       setAiResponse(result);
@@ -67,20 +71,25 @@ export function MemorizationSession() {
     } finally {
       setIsLoading(false);
     }
-  }, [session, profile, speak, technique, vanisherLevel]);
-
-  useEffect(() => {
-    // When a new session starts, and there's no AI response yet, kick things off.
-    if (session && !aiResponse && !isLoading) {
-      runAiCycle('');
-    }
-  }, [session, aiResponse, isLoading, runAiCycle]);
-
-  useEffect(() => {
+  }, [session, profile, speak, technique, vanisherLevel, isVoiceEnabled]);
+  
+  const handleUserRecitation = useCallback(() => {
     if (voiceState === 'processing' && transcript) {
       runAiCycle(transcript);
     }
   }, [voiceState, transcript, runAiCycle]);
+
+  useEffect(() => {
+    handleUserRecitation();
+  }, [voiceState, transcript, handleUserRecitation]);
+
+
+  useEffect(() => {
+    // When a new session starts, and there's no AI response yet, kick things off.
+    if (session && !aiResponse && !isLoading) {
+      runAiCycle();
+    }
+  }, [session, aiResponse, isLoading, runAiCycle]);
 
   function onSubmit(values: z.infer<typeof formSchema>) {
     setTechnique('repetition');
@@ -189,7 +198,17 @@ export function MemorizationSession() {
 
       <Card>
           <CardHeader>
-            <CardTitle className="font-headline">AI Assistant</CardTitle>
+            <div className="flex justify-between items-center">
+              <CardTitle className="font-headline">AI Assistant</CardTitle>
+              <div className="flex items-center space-x-2">
+                  <Label htmlFor="voice-enabled">Voice Response</Label>
+                  <Switch
+                      id="voice-enabled"
+                      checked={isVoiceEnabled}
+                      onCheckedChange={setIsVoiceEnabled}
+                  />
+              </div>
+            </div>
           </CardHeader>
           <CardContent className="space-y-6">
             <Alert>
