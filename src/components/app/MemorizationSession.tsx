@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -42,7 +42,7 @@ export function MemorizationSession() {
     resetVoice();
   }
 
-  const handleUserRecitation = async () => {
+  const handleUserRecitation = useCallback(async () => {
     if (!session || !profile || !transcript) return;
     setIsLoading(true);
     
@@ -65,14 +65,14 @@ export function MemorizationSession() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [session, profile, transcript, speak, setIsLoading, setAiResponse, setIsCorrect]);
 
   // Automatically send transcript when listening stops
-  useState(() => {
+  useEffect(() => {
     if (voiceState === 'processing' && transcript) {
       handleUserRecitation();
     }
-  });
+  }, [voiceState, transcript, handleUserRecitation]);
 
   const endSession = () => {
     setSession(null);
