@@ -15,64 +15,71 @@ export function useVoiceRecognition() {
 
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      setIsAvailable(true);
-      const recognition = new SpeechRecognition();
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.lang = 'en-US';
-
-      recognition.onstart = () => {
-        setState('listening');
-        setTranscript('');
-      };
-
-      recognition.onresult = (event) => {
-        let finalTranscript = '';
-        for (let i = 0; i < event.results.length; i++) {
-          if (event.results[i].isFinal) {
-            finalTranscript += event.results[i][0].transcript;
-          }
-        }
-        setTranscript(finalTranscript);
-      };
-
-      recognition.onend = () => {
-        if(state === 'listening') {
-          setState('processing');
-        }
-      };
-
-      recognition.onerror = (event) => {
-        setError(event.error);
-        setState('idle');
-      };
-      
-      recognitionRef.current = recognition;
-    } else {
+    if (!SpeechRecognition) {
       setIsAvailable(false);
       setError("Speech recognition is not supported in this browser.");
+      return;
     }
+
+    setIsAvailable(true);
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+
+    recognition.onstart = () => {
+      setState('listening');
+      setTranscript('');
+    };
+
+    recognition.onresult = (event) => {
+      let finalTranscript = '';
+      for (let i = 0; i < event.results.length; i++) {
+        if (event.results[i].isFinal) {
+          finalTranscript += event.results[i][0].transcript;
+        }
+      }
+      setTranscript(finalTranscript);
+    };
+
+    recognition.onend = () => {
+      // When recognition ends for any reason, transition from 'listening' to 'processing'.
+      // This is the single source of truth for this state transition.
+      setState((currentState) => {
+        if (currentState === 'listening') {
+          return 'processing';
+        }
+        return currentState;
+      });
+    };
+
+    recognition.onerror = (event) => {
+      setError(event.error);
+      setState('idle');
+    };
+    
+    recognitionRef.current = recognition;
 
     return () => {
       recognitionRef.current?.abort();
     };
-  }, [state]);
+  }, []); // <-- This effect should only run once.
 
   const startListening = useCallback(() => {
+    // We check the state here to prevent starting a session that's already active.
     if (recognitionRef.current && state === 'idle') {
       try {
         recognitionRef.current.start();
       } catch(e) {
-        // Already started
+        console.error("Recognition could not be started: ", e);
       }
     }
   }, [state]);
 
   const stopListening = useCallback(() => {
+    // We only need to call stop(). The 'onend' handler will manage the state change.
     if (recognitionRef.current && state === 'listening') {
       recognitionRef.current.stop();
-      setState('processing');
     }
   }, [state]);
 
