@@ -12,13 +12,10 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { VoiceControl } from './VoiceControl';
-import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
+import { Alert, AlertDescription } from '../ui/alert';
 import { Loader2, Send } from 'lucide-react';
 import { Badge } from '../ui/badge';
 import { Separator } from '../ui/separator';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
-import { Label } from '../ui/label';
-import { Slider } from '../ui/slider';
 
 const formSchema = z.object({
   verseReference: z.string().min(3, "Please enter a valid verse reference (e.g., John 3:16)"),
@@ -41,14 +38,14 @@ export function MemorizationSession() {
     defaultValues: { verseReference: "" },
   });
 
-  const handleUserRecitation = useCallback(async () => {
-    if (!session || !profile || !transcript) return;
+  const runAiCycle = useCallback(async (utterance: string) => {
+    if (!session || !profile) return;
     setIsLoading(true);
-    
+
     try {
       const result = await voiceMemorization({
         verseReference: session.reference,
-        userUtterance: transcript,
+        userUtterance: utterance,
         bibleVersion: profile.bibleVersion,
         memorizationTechnique: technique,
         vanisherLevel: technique === 'theVanisher' ? vanisherLevel : undefined,
@@ -56,27 +53,41 @@ export function MemorizationSession() {
 
       setAiResponse(result);
 
+      if (result.nextStep) {
+        setTechnique(result.nextStep.technique);
+        setVanisherLevel(result.nextStep.vanisherLevel || 1);
+      }
+
       if (result.audioResponse) {
         await speak(result.audioResponse);
       }
     } catch (error) {
-      console.error("Error during voice memorization flow:", error);
+      console.error("Error during AI cycle:", error);
       setAiResponse({ aiResponse: "I'm sorry, I encountered an error. Please try again." });
     } finally {
       setIsLoading(false);
     }
-  }, [session, profile, transcript, speak, technique, vanisherLevel]);
+  }, [session, profile, speak, technique, vanisherLevel]);
+
+  useEffect(() => {
+    // When a new session starts, and there's no AI response yet, kick things off.
+    if (session && !aiResponse && !isLoading) {
+      runAiCycle('');
+    }
+  }, [session, aiResponse, isLoading, runAiCycle]);
 
   useEffect(() => {
     if (voiceState === 'processing' && transcript) {
-      handleUserRecitation();
+      runAiCycle(transcript);
     }
-  }, [voiceState, transcript, handleUserRecitation]);
+  }, [voiceState, transcript, runAiCycle]);
 
   function onSubmit(values: z.infer<typeof formSchema>) {
-    setSession({ reference: values.verseReference });
+    setTechnique('repetition');
+    setVanisherLevel(1);
     setAiResponse(null);
     resetVoice();
+    setSession({ reference: values.verseReference });
   }
 
   const endSession = () => {
@@ -122,7 +133,7 @@ export function MemorizationSession() {
               />
             </CardContent>
             <CardFooter>
-              <Button type="submit">
+              <Button type="submit" disabled={!profile}>
                 <Send className="mr-2 h-4 w-4" /> Start Session
               </Button>
             </CardFooter>
@@ -133,137 +144,103 @@ export function MemorizationSession() {
   }
 
   return (
-    <div className="grid md:grid-cols-3 gap-8 items-start">
-      <div className="md:col-span-2 space-y-6">
-        <Card>
-          <CardHeader>
-            <div className="flex justify-between items-start">
-              <div>
-                <CardTitle className="font-headline text-3xl">{session.reference}</CardTitle>
-                <CardDescription>Recite the verse using the tools below.</CardDescription>
-              </div>
-              <Button variant="outline" onClick={endSession}>End Session</Button>
+    <div className="max-w-3xl mx-auto space-y-6">
+      <Card>
+        <CardHeader>
+          <div className="flex justify-between items-start">
+            <div>
+              <CardTitle className="font-headline text-3xl">{session.reference}</CardTitle>
+              <CardDescription>Recite the verse using the tools below.</CardDescription>
             </div>
+            <Button variant="outline" onClick={endSession}>End Session</Button>
+          </div>
+        </CardHeader>
+      </Card>
+
+      <Card>
+          <CardHeader>
+              <CardTitle className="font-headline">Memorization Aid</CardTitle>
+              <CardDescription>
+                  {`Using: ${technique.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase())}${technique === 'theVanisher' ? ` (Level ${vanisherLevel})` : ''}`}
+              </CardDescription>
           </CardHeader>
-        </Card>
-
-        <Card>
-            <CardHeader>
-                <CardTitle className="font-headline">Memorization Aid</CardTitle>
-                <CardDescription>
-                    {`Using: ${technique.replace(/([A-Z])/g, ' $1').replace(/^./, str => str.toUpperCase())}`}
-                </CardDescription>
-            </CardHeader>
-            <CardContent className="min-h-[100px]">
-                {isLoading && !aiResponse && <Loader2 className="animate-spin" />}
-                
-                {aiResponse?.visualAnchors && (
-                    <ul className="list-disc pl-5 space-y-2">
-                        {aiResponse.visualAnchors.map((anchor, i) => <li key={i}>{anchor}</li>)}
-                    </ul>
-                )}
-
-                {aiResponse?.vanishedVerse && (
-                    <p className="font-mono text-xl tracking-wider">{aiResponse.vanishedVerse}</p>
-                )}
-
-                {aiResponse?.auditoryRhythm && (
-                    <p className="text-lg" dangerouslySetInnerHTML={{ __html: aiResponse.auditoryRhythm.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
-                )}
-
-                {!aiResponse?.visualAnchors && !aiResponse?.vanishedVerse && !aiResponse?.auditoryRhythm && !isLoading && (
-                    <p className="text-muted-foreground">The visual aid for your selected technique will appear here once you start.</p>
-                )}
-            </CardContent>
-        </Card>
-
-        <Card>
-            <CardHeader>
-              <CardTitle className="font-headline">AI Assistant</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <Alert>
-                <AlertDescription>
-                  {isLoading && voiceState !== 'listening' ? (
-                    <div className="flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin" /> Thinking...
-                    </div>
-                  ) : (
-                    aiResponse?.aiResponse || "I'm ready when you are. Press the microphone to begin."
-                  )}
-                </AlertDescription>
-              </Alert>
+          <CardContent className="min-h-[100px]">
+              {isLoading && !aiResponse && <Loader2 className="animate-spin" />}
               
-              {transcript && (
-                <>
-                  <Separator />
-                  <div>
-                    <h3 className="text-sm font-medium text-muted-foreground mb-2">Your Recitation:</h3>
-                    <p className="italic">"{transcript}"</p>
-                  </div>
-                </>
+              {aiResponse?.visualAnchors && (
+                  <ul className="list-disc pl-5 space-y-2">
+                      {aiResponse.visualAnchors.map((anchor, i) => <li key={i}>{anchor}</li>)}
+                  </ul>
               )}
 
-              {aiResponse?.isCorrect !== null && typeof aiResponse?.isCorrect !== 'undefined' && (
-                <Badge variant={aiResponse.isCorrect ? "default" : "destructive"} className={aiResponse.isCorrect ? "bg-green-500 text-white" : ""}>
-                  {aiResponse.isCorrect ? "Correct!" : "Needs Review"}
-                </Badge>
+              {aiResponse?.vanishedVerse && (
+                  <p className="font-mono text-xl tracking-wider">{aiResponse.vanishedVerse}</p>
+              )}
+
+              {aiResponse?.auditoryRhythm && (
+                  <p className="text-lg" dangerouslySetInnerHTML={{ __html: aiResponse.auditoryRhythm.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') }} />
+              )}
+
+              {!aiResponse?.visualAnchors && !aiResponse?.vanishedVerse && !aiResponse?.auditoryRhythm && !isLoading && (
+                  <p className="text-muted-foreground">The visual aid for your selected technique will appear here once you start.</p>
               )}
           </CardContent>
-        </Card>
-      </div>
+      </Card>
 
-      <div className="md:col-span-1 space-y-6">
-        <Card className="sticky top-20">
-            <CardHeader>
-                <CardTitle className="font-headline">Technique</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-                <div className="space-y-2">
-                    <Label htmlFor="technique-select">Memorization Mode</Label>
-                    <Select value={technique} onValueChange={(v) => setTechnique(v as MemorizationTechnique)}>
-                        <SelectTrigger id="technique-select">
-                            <SelectValue placeholder="Select a technique" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="repetition">Repetition</SelectItem>
-                            <SelectItem value="visualAnchoring">Visual Anchoring</SelectItem>
-                            <SelectItem value="theVanisher">The Vanisher</SelectItem>
-                            <SelectItem value="auditoryRhythm">Auditory Rhythm</SelectItem>
-                            <SelectItem value="interrogator">Interrogator</SelectItem>
-                        </SelectContent>
-                    </Select>
-                </div>
-                {technique === 'theVanisher' && (
-                    <div className="space-y-3">
-                        <Label htmlFor="vanisher-level">Vanisher Level ({vanisherLevel})</Label>
-                        <Slider
-                            id="vanisher-level"
-                            min={1}
-                            max={4}
-                            step={1}
-                            value={[vanisherLevel]}
-                            onValueChange={(v) => setVanisherLevel(v[0])}
-                        />
-                    </div>
-                )}
-            </CardContent>
-        </Card>
-        
-        <Card className="sticky top-64">
-          <CardHeader className="items-center text-center">
-            <CardTitle className="font-headline">Voice Control</CardTitle>
+      <Card>
+          <CardHeader>
+            <CardTitle className="font-headline">AI Assistant</CardTitle>
           </CardHeader>
-          <CardContent className="flex justify-center">
-            <VoiceControl 
-              state={isLoading && voiceState !== 'listening' ? 'processing' : voiceState} 
-              startListening={startListening} 
-              stopListening={stopListening}
-              disabled={isLoading && voiceState !== 'listening'}
-            />
-          </CardContent>
-        </Card>
-      </div>
+          <CardContent className="space-y-6">
+            <Alert>
+              <AlertDescription>
+                {isLoading && voiceState !== 'listening' ? (
+                  <div className="flex items-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Thinking...
+                  </div>
+                ) : (
+                  aiResponse?.aiResponse || "I'm ready when you are. Press the microphone to begin."
+                )}
+              </AlertDescription>
+            </Alert>
+            
+            {transcript && (
+              <>
+                <Separator />
+                <div>
+                  <h3 className="text-sm font-medium text-muted-foreground mb-2">Your Recitation:</h3>
+                  <p className="italic">"{transcript}"</p>
+                </div>
+              </>
+            )}
+
+            {aiResponse?.isCorrect !== null && typeof aiResponse?.isCorrect !== 'undefined' && (
+              <Badge variant={aiResponse.isCorrect ? "default" : "destructive"} className={aiResponse.isCorrect ? "bg-green-500 text-white" : ""}>
+                {aiResponse.isCorrect ? "Correct!" : "Needs Review"}
+              </Badge>
+            )}
+        </CardContent>
+      </Card>
+      
+      <Card>
+        <CardHeader className="items-center text-center">
+          <CardTitle className="font-headline">Voice Control</CardTitle>
+        </CardHeader>
+        <CardContent className="flex justify-center">
+          <VoiceControl 
+            state={isLoading && voiceState !== 'listening' ? 'processing' : voiceState} 
+            startListening={startListening} 
+            stopListening={stopListening}
+            disabled={(isLoading && voiceState !== 'listening') || !aiResponse?.nextStep}
+          />
+        </CardContent>
+        {aiResponse && !aiResponse.nextStep && (
+          <CardFooter className="flex-col gap-2 text-center">
+             <p className="text-sm font-medium text-green-600">You've mastered this verse!</p>
+             <Button onClick={endSession}>Memorize Another</Button>
+          </CardFooter>
+        )}
+      </Card>
     </div>
   );
 }
